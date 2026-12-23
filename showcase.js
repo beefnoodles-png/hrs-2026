@@ -14,22 +14,70 @@ const play=$('#play'),message=$('#feedback'),retry=$('#retry');
 let active=clamp(Math.trunc(Number(params.get('card'))||1),1,4)-1;
 let card=null,visible=false,auto=!motion.matches&&params.get('autoplay')!=='0',frame=0;
 let angle=0,target=0,phase=0,previous=0,gesture=null,rest=0,manual=false;
-let sheet,paint,diameter,revision=0;
+let sheet,paint,diameter,revision=0,lastTap=null;
+free=params.get('mode')==='free';
 const cache=new Map(),amplitude=20;
 document.title=t('HRS-2026 — Lenticular cards · Spring Works','HRS-2026 | 光柵春聯 · Spring Works');
 $('#launch span').textContent=t('Open simulator','開啟模擬器');
 $('#series').textContent=t('Lenticular cards','光柵春聯');
 $('.choices').setAttribute('aria-label',t('Select design','選擇款式'));
-area.setAttribute('aria-label',t('Card tilt','卡片角度'));
+$('#modes').setAttribute('aria-label',t('Rotation mode','翻轉模式'));
+$('#tilt span').textContent=t('Tilt','單向翻轉');
+$('#drag span').textContent=t('Free drag','自由拖曳');
+const front=$('#front');
+front.title=t('Reset view','回到正面');
+front.setAttribute('aria-label',front.title);
 retry.textContent=t('Try again','重試');
 for(let i=0;i<31;i++)$('#ticks').append(document.createElement('i'));
 function labels(){
  const title=auto?t('Pause motion','暫停播放'):t('Play motion','自動播放');
  play.title=title;play.setAttribute('aria-label',title);
  play.classList.toggle('paused',!auto);
- $('#hint').textContent=touch.matches?t('Swipe left or right','左右滑動'):t('Move up or down','上下移動滑鼠');
+ $('#hint').textContent=free?t('Drag to rotate','按住拖曳翻轉'):touch.matches?t('Swipe left or right','左右滑動'):t('Move up or down','上下移動滑鼠');
 }
-labels();touch.addEventListener('change',labels);
+function linkStudio(){
+ $('#launch').href='./simulator.html?card='+(active+1)+(free?'&mode=free':'')
+}
+function showMode(){
+ root.classList.toggle('free',free);
+ $('#drag').setAttribute('aria-pressed',free);
+ $('#tilt').setAttribute('aria-pressed',!free);
+ area.setAttribute('aria-label',free?t('Rotate card with arrow keys. Home resets view.','方向鍵旋轉卡片，Home 回到正面'):t('Card tilt','卡片角度'));
+ area.setAttribute('role',free?'group':'slider');
+ if(free){
+  for(const key of ['orientation','valuenow','valuemin','valuemax'])area.removeAttribute('aria-'+key)
+ }else{
+  area.setAttribute('aria-orientation','vertical');
+  area.setAttribute('aria-valuemin','-30');
+  area.setAttribute('aria-valuemax','30');
+  area.setAttribute('aria-valuenow',Math.round(angle))
+ }
+ linkStudio();labels()
+}
+function cancelGrip(){
+ const id=gesture?.id;
+ gesture=null;
+ area.classList.remove('held');
+ if(id!==undefined&&area.hasPointerCapture(id))area.releasePointerCapture(id)
+}
+function resetView(){
+ cancelGrip();autoplay(false);lastTap=null;
+ orientation=unit();angle=target=phase=previous=0;
+ draw()
+}
+function switchMode(next){
+ if(next===free)return;
+ cancelGrip();clearTimeout(rest);lastTap=null;manual=false;
+ if(next)orientation=pose(angle/30,0,true,30);
+ else angle=orientation[8]<0?0:clamp(degreesFor(orientation,true),-30,30);
+ target=angle;free=next;
+ showMode();draw();
+ if(auto)resume()
+}
+front.onclick=resetView;
+$('#tilt').onclick=()=>switchMode(false);
+$('#drag').onclick=()=>switchMode(true);
+showMode();touch.addEventListener('change',labels);
 function getArt(i){
  if(window.hrsArt[i])return Promise.resolve(window.hrsArt[i]);
  return new Promise((resolve,reject)=>{
@@ -56,7 +104,7 @@ async function select(i){
  thumbnails.forEach((b,n)=>b.setAttribute('aria-pressed',n===i));
  $('#name').textContent=designs[i].name.split(' · ').pop();
  $('#number').textContent=pad(i+1)+' / '+pad(designs.length);
- $('#launch').href='./simulator.html?card='+(i+1);
+ linkStudio();cancelGrip();clearTimeout(rest);manual=false;lastTap=null;
  art.hidden=true;area.setAttribute('aria-busy','true');
  message.hidden=retry.hidden=true;
  card=null;cancelAnimationFrame(frame);frame=0;
@@ -65,7 +113,7 @@ async function select(i){
   const next=await load(i);
   if(version!==revision)return;
   card=next;
-  angle=target=phase=previous=0;
+  orientation=unit();angle=target=phase=previous=0;
   resize();art.hidden=false;message.hidden=true;wake()
  }catch(error){
   if(version!==revision)return;
@@ -82,6 +130,7 @@ function resize(){
  if(!card||!area.clientWidth||!area.clientHeight)return;
  const w=area.clientWidth,h=area.clientHeight;
  diameter=Math.min(h*.98,w*(innerWidth>650?.79:1.01),880);
+ area.style.setProperty('--grip',diameter*.93+'px');
  const dpr=Math.min(Math.max(devicePixelRatio,1.65),1280/diameter);
  const size=Math.round(diameter*dpr);
  sheet=surfaceFor(size,size);
@@ -95,18 +144,23 @@ function resize(){
 new ResizeObserver(resize).observe(area);
 function draw(){
  if(!card||(!sheet&&!paint))return;
- const m=pose(angle/30);
+ const m=free?orientation:pose(angle/30),back=m[8]<0;
+ const tilt=free?degreesFor(m):angle;
  ctx.clearRect(0,0,art.width,art.height);
  if(sheet)ctx.drawImage(sheet(m,art.width,art.height),0,0);
  else{
-  ctx.drawImage(paint(angle/30),0,0);
-  art.style.transform='perspective('+diameter*2.9+'px) rotateX('+(-angle)+'deg)'
+  if(back){
+   ctx.save();ctx.fillStyle='#eeebe4';ctx.fillRect(0,0,art.width,art.height);
+   ctx.globalCompositeOperation='destination-in';ctx.drawImage(mask,0,0,art.width,art.height);ctx.restore()
+  }else ctx.drawImage(paint(viewPosition(card,m)),0,0);
+  const transform=[...m.slice(0,3),0,...m.slice(3,6),0,...m.slice(6),0,0,0,0,1];
+  art.style.transform='perspective('+diameter*2.9+'px) matrix3d('+transform.join(',')+')'
  }
- needle.style.top=(50+angle*50/30)+'%';
- const a=Math.round(angle),value=(a>0?'+':'')+a+'°';
+ needle.style.top=(back?50:50+tilt*50/(free?90:30))+'%';
+ const a=Math.round(tilt),value=back?t('Back','背面'):(a>0?'+':'')+a+'°';
  if(needle.firstChild.textContent!==value){
   needle.firstChild.textContent=value;
-  area.setAttribute('aria-valuenow',a)
+  if(!free)area.setAttribute('aria-valuenow',a)
  }
 }
 function wake(){
@@ -125,6 +179,7 @@ function tick(now){
  if(running||Math.abs(angle-target)>.01){
   angle+= (target-angle)*(motion.matches&&manual?1:1-Math.exp(-dt/74));
   if(Math.abs(angle-target)<.03)angle=target;
+  if(free)orientation=orbit(angle/30,amplitude/30*Math.cos(phase));
   draw()
  }
  if(running||Math.abs(angle-target)>.01)wake()
@@ -149,7 +204,10 @@ function release(delay=1000){
 }
 function autoplay(value){
  auto=value;
- if(value)resume();
+ if(value){
+  if(free){cancelGrip();angle=orientation[8]<0?0:clamp(degreesFor(orientation,true),-amplitude,amplitude)}
+  resume()
+ }
  else{clearTimeout(rest);target=angle;manual=false}
  labels()
 }
@@ -157,6 +215,12 @@ motion.addEventListener('change',()=>{if(motion.matches)autoplay(false)});
 play.onclick=()=>autoplay(!auto);
 area.onpointerdown=e=>{
  if(!e.isPrimary||!card||e.button!==0)return;
+ if(free){
+  if(e.pointerType!=='mouse'&&e.target!==$('#gripZone'))return;
+  autoplay(false);
+  gesture={id:e.pointerId,x:e.clientX,y:e.clientY,distance:0};
+  area.classList.add('held');area.setPointerCapture(e.pointerId);return
+ }
  if(e.pointerType==='mouse'){steer(mouseAngle(e));return}
  gesture={x:e.clientX,start:angle,id:e.pointerId};
  area.setPointerCapture(e.pointerId)
@@ -167,16 +231,40 @@ function mouseAngle(e){
 }
 area.onpointermove=e=>{
  if(!card||!e.isPrimary)return;
+ if(free){
+  if(gesture?.id!==e.pointerId)return;
+  const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
+  gesture.x=e.clientX;gesture.y=e.clientY;gesture.distance+=Math.hypot(dx,dy);
+  const scale=Math.PI/clamp(diameter*.88,230,535);
+  orientation=turn(orientation,dx*scale,dy*scale);draw();return
+ }
  if(e.pointerType==='mouse')steer(mouseAngle(e));
  else if(gesture?.id===e.pointerId)steer(gesture.start+(e.clientX-gesture.x)*90/area.clientWidth);
  else return;
  if(e.pointerType==='mouse')release(2400)
 };
-area.onpointerleave=e=>{if(e.pointerType==='mouse')release(600)};
+area.onpointerleave=e=>{if(!free&&e.pointerType==='mouse')release(600)};
 area.onpointerup=area.onpointercancel=area.onlostpointercapture=e=>{
+ if(free){
+  if(gesture?.id!==e.pointerId)return;
+  const tap=e.type==='pointerup'&&gesture.distance<5;
+  cancelGrip();
+  if(tap&&lastTap&&e.timeStamp-lastTap.at<360&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<24)resetView();
+  else lastTap=tap?{at:e.timeStamp,x:e.clientX,y:e.clientY}:null;
+  return
+ }
  if(e.pointerType==='mouse'||gesture?.id===e.pointerId){gesture=null;release(1800)}
 };
 area.onkeydown=e=>{
+ if(free&&e.key!==' '){
+  const step=(e.shiftKey?15:5)*rad;
+  const moves={ArrowUp:[0,-step],ArrowDown:[0,step],ArrowLeft:[-step,0],ArrowRight:[step,0]};
+  if(e.key==='Home'||e.key==='Escape'){e.preventDefault();resetView()}
+  else if(Object.hasOwn(moves,e.key)){
+   e.preventDefault();autoplay(false);orientation=turn(orientation,...moves[e.key]);draw()
+  }
+  return
+ }
  const angles={ArrowUp:target+2,ArrowDown:target-2,PageUp:target+10,PageDown:target-10,Home:-30,End:30};
  if(e.key===' '){e.preventDefault();autoplay(!auto)}
  else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){

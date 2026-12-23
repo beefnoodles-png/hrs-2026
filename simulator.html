@@ -1320,7 +1320,7 @@ async function init(){
   c.frames=await Promise.all(item.frames.map(async f=>({...f,img:await decode(f.src),x:.5,y:.5,zoom:1})));
   return c
  }));
- cards=group;card=cards[Number(new URLSearchParams(location.search).get('card'))-1]||cards[0];refresh(0,false)
+ const launch=new URLSearchParams(location.search);free=launch.get('mode')==='free';cards=group;card=cards[Number(launch.get('card'))-1]||cards[0];refresh(0,false)
 }
 init().catch(()=>note('無法載入內建圖片，請重新開啟網頁。'));
 

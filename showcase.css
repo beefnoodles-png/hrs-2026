@@ -75,3 +75,39 @@ footer{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 [hidden]{display:none!important}
+
+/* Keep the mode switch near the launch link and off the artwork. */
+#tools,#modes,#tools button{display:flex;align-items:center;justify-content:center}
+#tools{margin-left:auto;gap:5px;margin-right:clamp(4px,1.1vw,20px);white-space:nowrap}
+#modes{padding:3px;border:1px solid var(--stroke);border-radius:24px;gap:2px}
+#tools button{border-radius:24px;height:32px;font-weight:500;font-size:13px;color:var(--secondary);gap:6px}
+#tools button:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 7%,transparent)}
+#tools button[aria-pressed=true]{color:#fff;background:var(--ink)}
+.dark #tools button[aria-pressed=true]{color:#151515}
+#modes button{padding:0 13px}
+#modes svg{width:16px;height:16px}
+#tools svg{stroke-linejoin:round;stroke-linecap:round}
+#tools #front{height:40px;width:40px}
+#gripZone{position:absolute;display:none;width:min(88%,var(--grip));height:min(96%,var(--grip));touch-action:pinch-zoom}
+.free #gripZone{display:block}
+.free #surface{cursor:grab}
+.free #surface.held{cursor:grabbing}
+@media(max-width:880px){#series{display:none}}
+@media(max-width:720px){
+ #tools{gap:1px;margin-right:0}
+ #tools button{font-size:12px}
+ #modes button{padding:0 10px}
+}
+@media(max-width:650px){
+ :root{--cap:98px}
+ header{display:grid;grid-template-columns:1fr auto;grid-template-rows:50px 44px;gap:0}
+ #tools{grid-column:1/-1;grid-row:2;margin:auto;gap:6px}
+ #tools button{height:34px}
+ #modes button{padding:0 14px}
+ #hint{font-size:12px}
+}
+@media(max-height:450px) and (max-width:650px){
+ :root{--cap:84px}
+ header{grid-template-rows:41px 40px}
+ #tools button{height:30px}
+}
