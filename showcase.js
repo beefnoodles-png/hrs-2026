@@ -17,6 +17,9 @@ let angle=0,target=0,phase=0,previous=0,gesture=null,rest=0,manual=false;
 let sheet,paint,diameter,revision=0,lastTap=null;
 free=params.get('mode')==='free';
 const cache=new Map(),amplitude=20;
+const requestedSpeed=Number(params.get('speed'));
+const playbackRate=Number.isFinite(requestedSpeed)&&requestedSpeed>0?clamp(requestedSpeed,0.5,3):1.5;
+const cycleMs=11200/playbackRate;
 document.title=t('HRS-2026 — Lenticular cards · Spring Works','HRS-2026 | 光柵春聯 · Spring Works');
 $('#launch span').textContent=t('Open simulator','開啟模擬器');
 $('#series').textContent=t('Lenticular cards','光柵春聯');
@@ -173,7 +176,7 @@ function tick(now){
  previous=now;
  const running=auto&&!manual;
  if(running){
-  phase+=dt*Math.PI/5600;
+  phase+=dt*2*Math.PI/cycleMs;
   target=amplitude*Math.sin(phase)
  }
  if(running||Math.abs(angle-target)>.01){
